@@ -542,21 +542,38 @@ class MusicRepository
             if (fingerprint == null || !isLibraryCurrent(fingerprint)) scanAndSync(context, fingerprint)
         }
 
+        /**
+         * The user-requested re-scan (Settings): has Android re-index the music folders
+         * first, then always scans, whatever [isLibraryCurrent] says. Returns what
+         * changed, or null if the library couldn't be read.
+         */
+        suspend fun rescanDeviceLibrary(context: Context): RescanSummary? {
+            if (!hasAudioPermission(context)) return null
+            awaitLibraryLoaded()
+            val before = _tracks.value
+            refreshMediaIndex(context, before.map { it.path })
+            val synced = scanAndSync(context, MediaStoreScanner.fingerprint(context))
+            return if (synced) summarizeRescan(before, _tracks.value) else null
+        }
+
+        /** Returns whether the scan succeeded and reached Room. */
         private suspend fun scanAndSync(
             context: Context,
             fingerprint: LibraryFingerprint?,
-        ) {
+        ): Boolean {
             val scanned = runCatching { MediaStoreScanner.scan(context) }.getOrNull()
             if (scanned == null) {
                 libraryLoaded.complete(Unit)
-                return
+                return false
             }
-            if (syncScannedLibrary(scanned) && fingerprint != null) {
+            val synced = syncScannedLibrary(scanned)
+            if (synced && fingerprint != null) {
                 prefs.edit()
                     .putString(KEY_LIBRARY_FINGERPRINT, fingerprint.key)
                     .putLong(KEY_LIBRARY_SCANNED_AT, System.currentTimeMillis())
                     .apply()
             }
+            return synced
         }
 
         /**
@@ -588,7 +605,7 @@ class MusicRepository
                     runCatching { writeAndAwait { persistScan(scanned) } }
                         .onFailure { Log.e(TAG, "Library sync failed", it) }
                         .getOrNull()
-                if (result != null) applyScanInMemory(scanned, result)
+                if (result != null) applyScanInMemory(result)
                 libraryLoaded.complete(Unit)
                 result != null
             }
@@ -648,10 +665,8 @@ class MusicRepository
             return out
         }
 
-        private fun applyScanInMemory(
-            scanned: List<Track>,
-            result: ReconcileResult,
-        ) {
+        private fun applyScanInMemory(result: ReconcileResult) {
+            val present = result.tracks.filter { it.missingSinceSec == 0L }.map { it.toDomain() }
             synchronized(lock) {
                 if (result.changesReferences) {
                     val stats = remapStats(HashMap(playStats), result)
@@ -663,7 +678,7 @@ class MusicRepository
                 }
                 missingIds = result.missingIds
                 scanApplied = true
-                setTracksLocked(scanned)
+                setTracksLocked(present)
                 publishLocked()
             }
         }

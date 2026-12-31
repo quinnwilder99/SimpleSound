@@ -28,7 +28,7 @@ class AppDatabaseMigrationTest {
     private val testDbName = "migration-test.db"
 
     // Bump in lockstep with @Database(version = ...) on AppDatabase.
-    private val latestVersion = 3
+    private val latestVersion = 4
 
     @get:Rule
     val helper =
@@ -120,6 +120,32 @@ class AppDatabaseMigrationTest {
             assertEquals(1L, c.getLong(6))
         }
         db.query("SELECT COUNT(*) FROM playlist_track_cross_ref").use { c ->
+            c.moveToFirst()
+            assertEquals(1, c.getInt(0))
+        }
+        db.close()
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate3To4KeepsTracks() {
+        helper.createDatabase(testDbName, 3).apply {
+            execSQL(
+                "INSERT INTO tracks (id, title, artist, album, durationMs, uri, folder, dateAddedSec, path) " +
+                    "VALUES (7, 'Song', 'Artist', 'Album', 1000, 'content://x/7', 'Music', 123, '/m/a.mp3')",
+            )
+            execSQL("INSERT INTO favorite_tracks (trackId) VALUES (7)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDbName, 4, true, AppDatabase.MIGRATION_3_4)
+        db.query("SELECT title, path, mediaTitle FROM tracks WHERE id = 7").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Song", c.getString(0))
+            assertEquals("/m/a.mp3", c.getString(1))
+            assertEquals("", c.getString(2))
+        }
+        db.query("SELECT COUNT(*) FROM favorite_tracks").use { c ->
             c.moveToFirst()
             assertEquals(1, c.getInt(0))
         }

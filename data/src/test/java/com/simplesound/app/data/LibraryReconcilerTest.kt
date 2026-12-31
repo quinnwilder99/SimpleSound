@@ -94,6 +94,61 @@ class LibraryReconcilerTest {
     }
 
     @Test
+    fun `renamed file keeps its references and shows only the new file name`() {
+        val before = track(5, "/m/Old.mp3").copy(title = "Old", durationMs = 9L, dateAddedSec = 100L)
+        val result = reconcileLibrary(listOf(before), listOf(before.copy(path = "/m/New.v2.mp3")), now)
+        assertFalse(result.changesReferences)
+        assertEquals("New.v2", result.tracks.single().title)
+        assertEquals("Old", result.tracks.single().mediaTitle)
+    }
+
+    @Test
+    fun `new name survives later scans, moves and renames until the tags change`() {
+        val tagged = track(5, "/m/Old.mp3").copy(title = "Tag", durationMs = 9L, dateAddedSec = 100L)
+        val renamed = tagged.copy(path = "/m/New.mp3")
+
+        fun next(
+            stored: TrackEntity,
+            scanned: TrackEntity,
+        ) = reconcileLibrary(listOf(stored), listOf(scanned), now).tracks.single()
+
+        val first = next(tagged, renamed)
+        assertEquals("New", first.title)
+        assertEquals(first, next(first, renamed))
+        assertEquals("New", next(first, renamed.copy(path = "/other/New.mp3")).title)
+        assertEquals("Newer", next(first, renamed.copy(path = "/m/Newer.mp3")).title)
+
+        val retagged = next(first, renamed.copy(title = "Edited tag"))
+        assertEquals("Edited tag", retagged.title)
+        assertEquals("", retagged.mediaTitle)
+    }
+
+    @Test
+    fun `moving a file to another folder keeps its tag title and references`() {
+        val before = track(5, "/m/File.mp3").copy(title = "Tag", durationMs = 9L, dateAddedSec = 100L)
+        val result = reconcileLibrary(listOf(before), listOf(before.copy(path = "/m/sub/File.mp3")), now)
+        assertFalse(result.changesReferences)
+        assertEquals("Tag", result.tracks.single().title)
+    }
+
+    @Test
+    fun `rename is recognised even if another file took the old name`() {
+        val before = track(5, "/m/A.mp3").copy(title = "A", durationMs = 9L, dateAddedSec = 100L)
+        val replacement = track(8, "/m/A.mp3").copy(title = "A", durationMs = 3L, dateAddedSec = 200L)
+        val result = reconcileLibrary(listOf(before), listOf(before.copy(path = "/m/B.mp3"), replacement), now)
+        assertFalse(result.changesReferences)
+        assertEquals(mapOf(5L to "B", 8L to "A"), result.tracks.associate { it.id to it.title })
+    }
+
+    @Test
+    fun `scanRoots drops nested folders and never walks a whole volume`() {
+        val music = "/storage/emulated/0/Music"
+        val sdCard = "/storage/1A2B-3C4D/X"
+        val paths = listOf("$music/a.mp3", "$music/Rap/b.mp3", "/storage/emulated/0/c.mp3", "$sdCard/d.mp3")
+        assertEquals(setOf(music, sdCard), scanRoots(paths, listOf(music)).toSet())
+    }
+
+    @Test
     fun `folderOf keeps the path relative to the storage volume`() {
         assertEquals("Music/Rap", MediaStoreScanner.folderOf("/storage/emulated/0/Music/Rap/a.mp3"))
         assertEquals("Music", MediaStoreScanner.folderOf("/storage/1A2B-3C4D/Music/a.mp3"))

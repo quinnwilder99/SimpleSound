@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.simplesound.app.data.DEFAULT_PLAYLISTS_TAB_SORT
 import com.simplesound.app.data.DEFAULT_PLAYLIST_SORT
 import com.simplesound.app.data.MusicRepository
+import com.simplesound.app.data.RescanSummary
 import com.simplesound.app.data.SettingsStore
 import com.simplesound.app.data.model.EdgeBarSide
 import com.simplesound.app.data.model.Playlist
@@ -167,6 +168,26 @@ class AppViewModel
             }
         }
 
+        private val _rescanState = MutableStateFlow<RescanState>(RescanState.Idle)
+
+        /** Progress/outcome of the Settings "Re-scan library" action. */
+        val rescanState: StateFlow<RescanState> = _rescanState.asStateFlow()
+
+        fun rescanLibrary(context: Context) {
+            if (_rescanState.value == RescanState.Running) return
+            _rescanState.value = RescanState.Running
+            val appContext = context.applicationContext
+            viewModelScope.launch(Dispatchers.IO) {
+                val summary = runCatching { repository.rescanDeviceLibrary(appContext) }.getOrNull()
+                _rescanState.value = if (summary != null) RescanState.Done(summary) else RescanState.Failed
+            }
+        }
+
+        /** Forgets the last outcome (leaving Settings); a running re-scan carries on. */
+        fun clearRescanResult() {
+            if (_rescanState.value != RescanState.Running) _rescanState.value = RescanState.Idle
+        }
+
         // ---- Settings mutations ----
         fun setAccent(accent: AccentColor) = viewModelScope.launch { settings.setAccent(accent) }
 
@@ -314,5 +335,16 @@ class AppViewModel
 
         fun tracksByIds(ids: List<Long>) = repository.tracksByIds(ids)
     }
+
+/** See [AppViewModel.rescanState]. */
+sealed interface RescanState {
+    data object Idle : RescanState
+
+    data object Running : RescanState
+
+    data class Done(val summary: RescanSummary) : RescanState
+
+    data object Failed : RescanState
+}
 
 private const val STARTUP_HOLD_MAX_MS = 800L

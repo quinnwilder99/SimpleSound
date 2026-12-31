@@ -4,6 +4,7 @@ import android.content.Context
 import app.cash.turbine.test
 import com.simplesound.app.data.DEFAULT_PLAYLIST_SORT
 import com.simplesound.app.data.MusicRepository
+import com.simplesound.app.data.RescanSummary
 import com.simplesound.app.data.SettingsStore
 import com.simplesound.app.data.model.SortOption
 import com.simplesound.app.data.model.Tab
@@ -17,6 +18,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -119,6 +121,20 @@ class AppViewModelTest {
                     match { list -> list.none { it.tab != Tab.TRACKS && it.enabled } },
                 )
             }
+        }
+
+    @Test
+    fun `rescanLibrary publishes the outcome`() =
+        runTest {
+            val context = mockk<Context>(relaxed = true)
+            val summary = RescanSummary(total = 3, added = 0, removed = 0, renamed = 1)
+            coEvery { repository.rescanDeviceLibrary(any()) } returns summary andThen null
+            val vm = viewModel()
+
+            vm.rescanLibrary(context)
+            assertEquals(RescanState.Done(summary), vm.rescanState.first { it != RescanState.Running })
+            vm.rescanLibrary(context)
+            assertEquals(RescanState.Failed, vm.rescanState.first { it != RescanState.Running })
         }
 
     @Test

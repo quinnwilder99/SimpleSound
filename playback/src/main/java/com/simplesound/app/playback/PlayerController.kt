@@ -331,6 +331,23 @@ class PlayerController
             }
         }
 
+        /**
+         * Like [refreshTrackMetadata], for every queued track whose name in the library no
+         * longer matches what the session holds (a library sync picked up a renamed file).
+         */
+        fun refreshQueueMetadata() {
+            _queue.value = _queue.value.map { repository.trackById(it.id) ?: it }
+            _currentTrack.value = _currentTrack.value?.let { repository.trackById(it.id) ?: it }
+            _lastPlayedTrack.value = _lastPlayedTrack.value?.let { repository.trackById(it.id) ?: it }
+            withController { c ->
+                for (i in 0 until c.mediaItemCount) {
+                    val item = c.getMediaItemAt(i)
+                    val track = item.mediaId.toLongOrNull()?.let { repository.trackById(it) } ?: continue
+                    if (item.mediaMetadata.title?.toString() != track.title) c.replaceMediaItem(i, track.toMediaItem())
+                }
+            }
+        }
+
         fun seekTo(positionMs: Long) {
             val pos = positionMs.coerceAtLeast(0)
             _positionMs.value = pos
