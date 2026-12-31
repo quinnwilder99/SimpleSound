@@ -41,8 +41,11 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
-    /** Title/artist/album after the user edited the file's tags (see MusicRepository.updateTrackTags). */
-    @Query("UPDATE tracks SET title = :title, artist = :artist, album = :album WHERE id = :id")
+    /**
+     * Title/artist/album after the user edited the file's tags (see
+     * MusicRepository.updateTrackTags). An explicit title also ends any file-name title.
+     */
+    @Query("UPDATE tracks SET title = :title, artist = :artist, album = :album, mediaTitle = '' WHERE id = :id")
     suspend fun updateTags(
         id: Long,
         title: String,

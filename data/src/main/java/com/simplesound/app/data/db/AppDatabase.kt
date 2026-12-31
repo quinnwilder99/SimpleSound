@@ -39,7 +39,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlayStatsEntity::class,
         CustomOrderEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -90,10 +90,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         /**
+         * v3 -> v4: `tracks` gains `mediaTitle`, MediaStore's title for a track that is
+         * shown under its new file name after a rename. No existing row is, so '' is right.
+         */
+        val MIGRATION_3_4 =
+            object : Migration(3, 4) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `tracks` ADD COLUMN `mediaTitle` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+
+        /**
          * Every schema migration, in order. Wired into the builder in [DatabaseModule].
          * Add to it per the checklist in this file's KDoc. Never remove or reorder an
          * entry once shipped.
          */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

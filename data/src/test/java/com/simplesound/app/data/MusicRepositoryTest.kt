@@ -282,6 +282,34 @@ class MusicRepositoryTest {
         }
 
     @Test
+    fun `a renamed file shows its new name and keeps its favorite, playlist and stats`() =
+        runTest {
+            val old = scanned(5, "/storage/emulated/0/Music/Old.mp3").copy(title = "Old", dateAddedSec = 100L)
+            repository.syncScannedLibrary(listOf(old))
+            val id = repository.createPlaylist("Mix", listOf(5L))
+            repository.toggleFavoriteTrack(5L)
+            repository.recordTrackPlayed(5L)
+            val before = repository.tracks.value
+
+            val renamed = old.copy(path = "/storage/emulated/0/Music/New.mp3")
+            repeat(2) { repository.syncScannedLibrary(listOf(renamed)) }
+
+            assertEquals(listOf("New"), repository.tracks.value.map { it.title })
+            assertEquals(RescanSummary(1, 0, 0, 1), summarizeRescan(before, repository.tracks.value))
+            assertEquals(listOf(5L), repository.playlistById(id)?.trackIds)
+            assertTrue(repository.isFavorite(5L))
+            assertEquals(1, repository.trackById(5L)?.playCount)
+            repository.awaitPendingWrites()
+            assertEquals("New", db.trackDao().getPresent().single().title)
+
+            // Editing the tags back to the original title must win over the file name.
+            repository.updateTrackTags(5L, "Old", "", "")
+            repository.awaitPendingWrites()
+            repository.syncScannedLibrary(listOf(renamed))
+            assertEquals("Old", repository.trackById(5L)?.title)
+        }
+
+    @Test
     fun `deleteTracks removes more ids than one SQLite statement can bind`() =
         runTest {
             val ids = (1L..1_500L).toList()

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.simplesound.app.ui.AppViewModel
 import com.simplesound.app.ui.HomeScreen
+import com.simplesound.app.ui.LocalPlayer
 import com.simplesound.app.ui.components.MiniPlayer
 import com.simplesound.app.ui.screens.nowplaying.NowPlayingScreen
 import com.simplesound.app.ui.screens.playlistdetail.PlaylistDetailScreen
@@ -58,6 +60,11 @@ fun SimpleSoundNavHost(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.systemBars),
     ) {
+        // A library sync can pick up a renamed file that is already queued; keep the
+        // mini player, queue and notification on the new name too.
+        val player = LocalPlayer.current
+        LaunchedEffect(vm, player) { vm.tracks.collect { player.refreshQueueMetadata() } }
+
         // Track the current destination so the mini player can hide itself on the
         // full-screen Now Playing route (which already shows full transport).
         val backStackEntry by navController.currentBackStackEntryAsState()

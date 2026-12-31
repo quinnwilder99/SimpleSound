@@ -44,4 +44,10 @@ data class TrackEntity(
     @ColumnInfo(defaultValue = "''") val path: String = "",
     /** Epoch seconds since this track was last seen in MediaStore; 0 = present. */
     @ColumnInfo(defaultValue = "0") val missingSinceSec: Long = 0L,
+    /**
+     * MediaStore's own title, kept only while [title] shows the file name instead
+     * because the user renamed the file; '' otherwise. See
+     * [com.simplesound.app.data.reconcileLibrary].
+     */
+    @ColumnInfo(defaultValue = "''") val mediaTitle: String = "",
 )

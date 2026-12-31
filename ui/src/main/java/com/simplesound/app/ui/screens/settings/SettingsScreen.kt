@@ -16,20 +16,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplesound.app.ui.AppViewModel
+import com.simplesound.app.ui.RescanState
 import com.simplesound.app.ui.theme.color
 import com.simplesound.app.ui.theme.label
 import com.simplesound.core.theme.AccentColor
@@ -50,6 +56,10 @@ fun SettingsScreen(
     onEdgeControlBar: () -> Unit = {},
     onAbout: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val rescan by vm.rescanState.collectAsStateWithLifecycle()
+    DisposableEffect(vm) { onDispose { vm.clearRescanResult() } }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -135,6 +145,26 @@ fun SettingsScreen(
                 )
             }
 
+            // ---- Re-scan library ----
+            item {
+                SettingsRow(
+                    title = "Re-scan library",
+                    subtitle = rescanSubtitle(rescan),
+                    onClick = { vm.rescanLibrary(context) },
+                    trailing = {
+                        if (rescan == RescanState.Running) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            }
+
             // ---- About ----
             item {
                 SettingsRow(
@@ -146,6 +176,21 @@ fun SettingsScreen(
         }
     }
 }
+
+private fun rescanSubtitle(state: RescanState): String =
+    when (state) {
+        RescanState.Idle -> "Pick up renamed, added or deleted audio files"
+        RescanState.Running -> "Scanning your music…"
+        RescanState.Failed -> "Couldn't read your music. Check the app's music permission."
+        is RescanState.Done -> {
+            val s = state.summary
+            listOfNotNull(
+                "${s.renamed} renamed".takeIf { s.renamed > 0 },
+                "${s.added} added".takeIf { s.added > 0 },
+                "${s.removed} removed".takeIf { s.removed > 0 },
+            ).ifEmpty { listOf("Already up to date") }.joinToString(", ") + " · ${s.total} songs"
+        }
+    }
 
 @Composable
 private fun SectionLabel(text: String) {
@@ -162,6 +207,13 @@ private fun SettingsRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    },
 ) {
     Row(
         modifier =
@@ -185,11 +237,7 @@ private fun SettingsRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Icon(
-            Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        trailing()
     }
 }
 

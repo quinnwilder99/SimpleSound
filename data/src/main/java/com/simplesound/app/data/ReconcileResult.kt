@@ -38,6 +38,9 @@ internal const val MISSING_TRACK_RETENTION_SEC: Long = 30L * 24 * 60 * 60
  *
  * - Same id, and same path (or either path unknown — rows written before v2 have
  *   none): the same file. Nothing to do.
+ * - Same id, date added and length under a new path: the user renamed or moved the
+ *   file. Still the same track, so its references stay; see [withDisplayTitle] for
+ *   the name it shows.
  * - The old path now shows up under a different id: MediaStore re-indexed the file
  *   (OS update, media DB rebuild). Remap references old -> new.
  * - Otherwise, if the old id now belongs to a different file: drop the old
@@ -59,14 +62,22 @@ internal fun reconcileLibrary(
     val remap = HashMap<Long, Long>()
     val dropped = HashSet<Long>()
     val keptMissing = ArrayList<TrackEntity>()
+    // Scanned id -> the stored row for the same file.
+    val previous = HashMap<Long, TrackEntity>()
 
     for (e in existing) {
         val sameId = scannedById[e.id]
-        if (sameId != null && isSameFile(e, sameId)) continue
+        if (sameId != null && isSameFile(e, sameId)) {
+            previous[sameId.id] = e
+            continue
+        }
 
         val moved = e.path.takeIf { it.isNotBlank() }?.let { scannedByPath[it] }
         when {
-            moved != null -> remap[e.id] = moved.id
+            moved != null -> {
+                remap[e.id] = moved.id
+                previous[moved.id] = e
+            }
             sameId != null -> dropped += e.id
             else -> {
                 val since = if (e.missingSinceSec != 0L) e.missingSinceSec else nowSec
@@ -79,14 +90,47 @@ internal fun reconcileLibrary(
         }
     }
 
-    return ReconcileResult(tracks = scanned + keptMissing, idRemap = remap, droppedIds = dropped)
+    val present = scanned.map { it.withDisplayTitle(previous[it.id]) }
+    return ReconcileResult(tracks = present + keptMissing, idRemap = remap, droppedIds = dropped)
 }
 
-/** Same path, or either path unknown (rows written before schema v2 have none). */
+/** Whether two rows with the same id are the same file (blank paths predate schema v2). */
 private fun isSameFile(
     a: TrackEntity,
     b: TrackEntity,
-): Boolean = a.path.isBlank() || b.path.isBlank() || a.path == b.path
+): Boolean = a.path.isBlank() || b.path.isBlank() || a.path == b.path || isRenamed(a, b)
+
+/**
+ * A rename keeps the MediaStore id, DATE_ADDED and length. An id handed to an unrelated
+ * file (MediaStore rebuild) won't match on both. Length 0 = MediaStore hadn't read it yet.
+ */
+private fun isRenamed(
+    a: TrackEntity,
+    b: TrackEntity,
+): Boolean =
+    a.dateAddedSec != 0L &&
+        a.dateAddedSec == b.dateAddedSec &&
+        (a.durationMs == b.durationMs || a.durationMs == 0L || b.durationMs == 0L)
+
+/**
+ * Shows a renamed file under its new name. MediaStore doesn't: a rename leaves the
+ * file's modified time alone, so even a forced media scan skips it and keeps the old
+ * title (and a title tag inside the file still holds the old name anyway).
+ *
+ * [TrackEntity.mediaTitle] remembers the title being replaced, so the new name sticks
+ * on later scans until MediaStore reports a different title, i.e. the tags were edited.
+ */
+private fun TrackEntity.withDisplayTitle(previous: TrackEntity?): TrackEntity {
+    val name = fileTitle(path)
+    if (previous == null || name.isBlank() || title == name) return this
+    val titleChanged = title != previous.mediaTitle.ifEmpty { previous.title }
+    val renamed = previous.path.isNotBlank() && fileTitle(previous.path) != name
+    val alreadyShowsName = previous.mediaTitle.isNotEmpty()
+    return if (!titleChanged && (renamed || alreadyShowsName)) copy(title = name, mediaTitle = title) else this
+}
+
+/** The file name without its folder and extension. */
+private fun fileTitle(path: String): String = path.substringAfterLast('/').substringBeforeLast('.')
 
 /**
  * Rewrites an ordered id list through [ReconcileResult.resolve], dropping removed ids
